@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>The Last Record — a cozy escape room</title>
+<style>
+html,body{margin:0;height:100%;background:#141021;font-family:Georgia,'Times New Roman',serif;color:#f3e6cf}
+#wrap{max-width:1180px;margin:0 auto;padding:10px}
+h1{font-size:26px;margin:4px 0 2px;letter-spacing:.5px}
+h1 span{color:#e8b45a}
+#sub{font-size:14px;color:#cbb894;margin-bottom:8px}
+canvas{width:100%;display:block;border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.55);cursor:pointer;background:#241a38}
+#bar{display:flex;gap:10px;align-items:stretch;margin-top:10px}
+#inv{flex:1;background:#241a38;border:1px solid #4a3866;border-radius:12px;padding:8px 12px;min-height:54px}
+#inv b{color:#e8b45a;font-size:13px;letter-spacing:1px}
+.slot{display:inline-block;margin:6px 6px 0 0;padding:6px 12px;border-radius:999px;background:#38285a;border:1px solid #6b5296;font-size:15px}
+.slot.sel{background:#e8b45a;color:#2a1c08;font-weight:bold}
+#msg{flex:2;background:#1d1530;border:1px solid #4a3866;border-radius:12px;padding:10px 14px;font-size:16px;line-height:1.45;min-height:54px}
+button{background:#38285a;color:#f3e6cf;border:1px solid #6b5296;border-radius:12px;padding:0 18px;font-family:inherit;font-size:15px;cursor:pointer}
+button:hover{background:#4a3572}
+#hud{display:flex;justify-content:space-between;font-size:14px;color:#cbb894;margin:6px 2px}
+</style></head><body><div id="wrap">
+<h1>The Last <span>Record</span></h1>
+<div id="sub">The vinyl café closed an hour ago and the door clicked shut behind you. No ghosts, no hurry — just a warm room, a sleeping cat, and four small locks between you and the night train home. Click around the room. Click an item, then click where to use it.</div>
+<div id="hud"><div id="locks">Locks opened: 0 / 4</div><div id="timer">00:00</div><div>H = hint &nbsp; R = restart &nbsp; M = music</div></div>
+<canvas id="c" width="1160" height="640"></canvas>
+<div id="bar"><div id="inv"><b>INVENTORY</b><div id="slots"></div></div><div id="msg">Rain on the window, lamplight on the records. The door keypad blinks red. Start by looking around — the sofa looks comfortable.</div>
+<button id="hint">Hint</button><button id="music">♪ Music</button><button id="restart">Restart</button></div>
+</div>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const msgEl=document.getElementById('msg'),slotsEl=document.getElementById('slots');
+let S;
+function reset(){S={t0:Date.now(),elapsed:0,won:false,inv:[],sel:null,
+ cushion:false,drawer:false,vent:false,fuseIn:false,playing:false,catMoved:false,
+ keypadOpen:false,code:'',locks:0,hints:0,hover:null,rain:[]};
+ for(let i=0;i<90;i++)S.rain.push({x:Math.random()*330,y:Math.random()*300,s:2+Math.random()*3});
+ say('Rain on the window, lamplight on the records. The door keypad blinks red. Start by looking around — the sofa looks comfortable.');
+ drawInv();}
+function say(t){msgEl.textContent=t}
+function has(i){return S.inv.includes(i)}
+function give(i){if(!has(i)){S.inv.push(i);drawInv()}}
+function use(i){S.inv=S.inv.filter(v=>v!==i);S.sel=null;drawInv()}
+function drawInv(){slotsEl.innerHTML=S.inv.length?S.inv.map(i=>`<span class="slot ${S.sel===i?'sel':''}" data-i="${i}">${icon(i)} ${i}</span>`).join(''):'<span style="color:#8d7bab;font-size:14px">empty pockets</span>';
+ document.querySelectorAll('.slot').forEach(el=>el.onclick=()=>{S.sel=S.sel===el.dataset.i?null:el.dataset.i;drawInv();
+  if(S.sel)say('You hold the '+S.sel+'. Now click where it belongs.');});}
+function icon(i){return {'brass key':'🗝️','screwdriver':'🪛','fuse':'🔌','door key':'🔑'}[i]||'•'}
+function setLocks(n){S.locks=n;document.getElementById('locks').textContent='Locks opened: '+n+' / 4'}
+
+/* ---------- drawing helpers ---------- */
+function rr(a,b,w,h,r){x.beginPath();x.roundRect(a,b,w,h,r)}
+function rect(a,b,w,h,c){x.fillStyle=c;x.fillRect(a,b,w,h)}
+function circ(a,b,r,c){x.fillStyle=c;x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+function txt(t,a,b,s,c,align){x.fillStyle=c||'#f3e6cf';x.font=s+'px Georgia';x.textAlign=align||'left';x.fillText(t,a,b)}
+function glow(a,b,r,c){const g=x.createRadialGradient(a,b,0,a,b,r);g.addColorStop(0,c);g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(a-r,b-r,r*2,r*2)}
+
+function draw(){
+ const W=1160,H=640;
+ // wall & floor
+ let g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#33254f');g.addColorStop(.72,'#2a1e42');g.addColorStop(.721,'#4a3220');g.addColorStop(1,'#5d3f27');
+ x.fillStyle=g;x.fillRect(0,0,W,H);
+ x.strokeStyle='rgba(0,0,0,.25)';for(let i=0;i<9;i++){x.beginPath();x.moveTo(0,470+i*20);x.lineTo(W,470+i*20);x.stroke()}
+ // rug
+ x.fillStyle='#6e2f3a';x.beginPath();x.ellipse(560,575,330,52,0,0,7);x.fill();
+ x.strokeStyle='#c98a4b';x.lineWidth=3;x.beginPath();x.ellipse(560,575,295,42,0,0,7);x.stroke();x.lineWidth=1;
+ // window with moon, rain, train
+ rr(60,55,330,300,10);x.fillStyle='#101a33';x.fill();x.strokeStyle='#7a5a34';x.lineWidth=8;x.stroke();x.lineWidth=1;
+ circ(320,115,30,'#f6ead0');circ(308,106,26,'#101a33');
+ x.fillStyle='#0b1226';x.fillRect(60,300,330,55);
+ // train
+ const tx=60+((Date.now()/28)%520)-90;
+ rect(tx,308,150,26,'#1d2c4d');for(let i=0;i<6;i++)rect(tx+10+i*24,314,15,11,'#ffd98a');
+ x.strokeStyle='rgba(170,200,255,.55)';S.rain.forEach(r=>{x.beginPath();x.moveTo(62+r.x,57+r.y);x.lineTo(59+r.x,67+r.y);x.stroke();
+  r.y+=r.s;if(r.y>295){r.y=0;r.x=Math.random()*325}});
+ x.strokeStyle='#7a5a34';x.lineWidth=5;x.beginPath();x.moveTo(225,55);x.lineTo(225,355);x.moveTo(60,205);x.lineTo(390,205);x.stroke();x.lineWidth=1;
+ glow(225,205,240,'rgba(120,150,220,.10)');
+ // poster — clue in plain sight
+ rr(430,52,150,178,4);x.fillStyle='#e9d9b8';x.fill();x.strokeStyle='#8a6a3a';x.stroke();
+ circ(505,104,30,'#2a1e42');circ(505,104,11,'#c8553d');circ(505,104,3,'#e9d9b8');
+ txt('JAZZ NIGHT',505,160,21,'#3a2a18','center');txt('every Friday',505,182,14,'#6b543a','center');
+ txt('doors 19:40',505,212,20,'#a33b2e','center');
+ // clock stopped 19:40
+ circ(645,105,42,'#e9d9b8');x.strokeStyle='#7a5a34';x.lineWidth=6;x.beginPath();x.arc(645,105,42,0,7);x.stroke();x.lineWidth=1;
+ x.strokeStyle='#3a2a18';x.lineWidth=4;x.beginPath();x.moveTo(645,105);x.lineTo(627,88);x.moveTo(645,105);x.lineTo(622,122);x.stroke();x.lineWidth=1;
+ txt('19:40',645,168,15,'#cbb894','center');
+ // shelves of records
+ rect(430,310,300,10,'#5d3f27');rect(430,395,300,10,'#5d3f27');
+ const cols=['#c8553d','#e8b45a','#4f7a6a','#5468a8','#8a4f7a','#d9d0b8','#7a3a2e','#3a6a8a'];
+ for(let rI=0;rI<2;rI++)for(let i=0;i<14;i++){const bx=438+i*21,by=242+rI*85+((i*7)%5);
+  rect(bx,by,16,66,cols[(i+rI*3)%8]);rect(bx+3,by+8,10,3,'rgba(255,255,255,.5)')}
+ // record player table
+ rect(760,400,210,14,'#5d3f27');rect(775,414,12,70,'#4a3220');rect(945,414,12,70,'#4a3220');
+ rr(772,352,186,50,8);x.fillStyle='#3a2a4a';x.fill();x.strokeStyle='#6b5296';x.stroke();
+ const spin=S.playing?Date.now()/300:0;
+ circ(845,377,40,'#151020');x.save();x.translate(845,377);x.rotate(spin);
+ circ(0,0,14,'#c8553d');rect(18,-2,18,4,'rgba(255,255,255,.65)');x.restore();circ(845,377,3,'#e9d9b8');
+ x.strokeStyle='#c9c9c9';x.lineWidth=4;x.beginPath();x.moveTo(935,360);x.lineTo(S.playing?872:905,S.playing?372:352);x.stroke();x.lineWidth=1;
+ txt(S.playing?'♪ now playing':'record player',865,432,14,S.playing?'#ffd98a':'#cbb894','center');
+ if(S.playing){txt('♪',790+Math.sin(Date.now()/400)*6,330,26,'#ffd98a');txt('♫',905+Math.cos(Date.now()/500)*6,318,22,'#ffd98a')}
+ // lamp
+ glow(920,150,200,'rgba(255,190,90,.30)');
+ rect(916,150,7,60,'#3a2a18');x.fillStyle='#e8a34b';x.beginPath();x.moveTo(882,152);x.lineTo(958,152);x.lineTo(940,96);x.lineTo(900,96);x.closePath();x.fill();
+ circ(920,138,14,'#ffe2a8');
+ // door + keypad
+ rr(1000,80,130,390,8);x.fillStyle=S.won?'#7a5a34':'#5d4028';x.fill();x.strokeStyle='#3a2a18';x.lineWidth=4;x.stroke();x.lineWidth=1;
+ rr(1022,105,86,150,6);x.strokeStyle='rgba(0,0,0,.35)';x.lineWidth=3;x.stroke();x.lineWidth=1;
+ rr(1022,285,86,150,6);x.stroke();
+ if(S.won){rect(1000,80,60,390,'#0e1830');circ(1030,150,20,'#f6ead0');txt('the night train',1030,470,13,'#ffd98a','center')}
+ circ(1018,278,7,'#e8b45a');
+ rr(958,215,34,58,5);x.fillStyle='#1d1530';x.fill();x.strokeStyle='#6b5296';x.stroke();
+ circ(975,230,5,S.won?'#7dd87d':'#e05252');txt('123',975,252,11,'#cbb894','center');txt('456',975,266,11,'#cbb894','center');
+ txt('EXIT',1065,68,17,'#ffd98a','center');
+ // sofa + cushion + cat
+ rr(70,400,300,95,22);x.fillStyle='#4f6a5a';x.fill();
+ rr(70,365,300,60,22);x.fillStyle='#5d7d6a';x.fill();
+ rr(88,382,120,52,14);x.fillStyle=S.cushion?'#7a9a86':'#c98a4b';x.fill();
+ if(!S.cushion)txt('?',148,416,20,'#7a4a1e','center');
+ rr(225,382,120,52,14);x.fillStyle='#7a9a86';x.fill();
+ const catX=S.catMoved?300:262,catY=398;
+ x.fillStyle='#2a2438';x.beginPath();x.ellipse(catX,catY,42,20,0,0,7);x.fill();
+ circ(catX+34,catY-12,16,'#2a2438');
+ x.beginPath();x.moveTo(catX+24,catY-24);x.lineTo(catX+28,catY-38);x.lineTo(catX+36,catY-25);x.fill();
+ x.beginPath();x.moveTo(catX+38,catY-25);x.lineTo(catX+46,catY-38);x.lineTo(catX+48,catY-22);x.fill();
+ x.strokeStyle='#2a2438';x.lineWidth=7;x.beginPath();x.arc(catX-42,catY-4,18,2.6,5.6);x.stroke();x.lineWidth=1;
+ txt(S.catMoved?'the cat approves':'z z',catX+52,catY-30,14,'#cbb894');
+ if(S.catMoved&&!has('door key')&&!S.won){circ(262,398,8,'#e8b45a');txt('🔑',262,404,16,'#fff','center')}
+ // side table, mug, drawer cabinet
+ rect(400,430,120,12,'#5d3f27');rect(412,442,10,55,'#4a3220');rect(498,442,10,55,'#4a3220');
+ rr(438,402,34,28,5);x.fillStyle='#c8553d';x.fill();x.strokeStyle='#c8553d';x.lineWidth=4;
+ x.beginPath();x.arc(478,416,9,-1.2,1.2);x.stroke();x.lineWidth=1;
+ x.strokeStyle='rgba(255,255,255,.6)';x.beginPath();x.moveTo(448,396);x.quadraticCurveTo(442,384,450,374);x.stroke();
+ rr(545,400,180,95,8);x.fillStyle='#5d4028';x.fill();x.strokeStyle='#3a2a18';x.stroke();
+ rr(560,414,150,30,5);x.fillStyle=S.drawer?'#2a1c10':'#6e4c30';x.fill();x.stroke();
+ circ(635,429,5,'#e8b45a');txt(S.drawer?'drawer (open)':'drawer',635,468,14,'#e9d9b8','center');
+ if(S.drawer)txt('🪛 note',635,436,15,'#ffd98a','center');
+ // vent
+ rr(760,120,110,80,6);x.fillStyle='#241a38';x.fill();x.strokeStyle='#6b5296';x.stroke();
+ for(let i=0;i<4;i++)rect(772,134+i*16,86,7,'#4a3866');
+ [[768,128],[862,128],[768,192],[862,192]].forEach(p=>circ(p[0],p[1],4,S.vent?'#7dd87d':'#c9c9c9'));
+ txt(S.vent?'vent (open)':'vent',815,220,14,'#cbb894','center');
+ if(S.vent&&!S.fuseIn)txt('🔌',815,168,24,'#fff','center');
+ // fuse box by player
+ rr(905,300,44,34,5);x.fillStyle='#1d1530';x.fill();x.strokeStyle='#6b5296';x.stroke();
+ txt(S.fuseIn?'⚡':'fuse?',927,322,13,S.fuseIn?'#ffd98a':'#e05252','center');
+ // plant
+ rect(395,520,44,40,'#a3552e');x.strokeStyle='#4f7a4a';x.lineWidth=5;
+ for(let i=0;i<6;i++){x.beginPath();x.moveTo(417,522);x.quadraticCurveTo(417+(i-2.5)*22,478,417+(i-2.5)*34,452+((i*13)%22));x.stroke()}x.lineWidth=1;
+ // hover label
+ if(S.hover&&!S.keypadOpen&&!S.won){const h=HOTS.find(v=>v.id===S.hover);
+  if(h){x.strokeStyle='rgba(255,217,138,.85)';x.lineWidth=2;rr(h.x,h.y,h.w,h.h,10);x.stroke();x.lineWidth=1;
+   txt(h.label,h.x+h.w/2,h.y-8,15,'#ffd98a','center')}}
+ if(S.keypadOpen)drawKeypad();
+ if(S.won)drawWin();
+}
+function drawKeypad(){
+ x.fillStyle='rgba(10,6,20,.72)';x.fillRect(0,0,1160,640);
+ rr(430,120,300,420,18);x.fillStyle='#241a38';x.fill();x.strokeStyle='#e8b45a';x.lineWidth=2;x.stroke();x.lineWidth=1;
+ txt('DOOR KEYPAD',580,165,22,'#ffd98a','center');
+ rr(480,185,200,52,8);x.fillStyle='#101a26';x.fill();
+ txt(S.code.padEnd(4,'·'),580,222,34,'#7dd87d','center');
+ txt('four digits — something in this room',580,262,14,'#cbb894','center');
+ const keys=['1','2','3','4','5','6','7','8','9','C','0','⏎'];
+ keys.forEach((k,i)=>{const kx=480+(i%3)*72,ky=285+Math.floor(i/3)*62;
+  rr(kx,ky,60,50,10);x.fillStyle=k==='⏎'?'#4f7a4a':k==='C'?'#7a3a3a':'#38285a';x.fill();
+  txt(k,kx+30,ky+34,24,'#f3e6cf','center')});
+ txt('click outside to step back',580,560,14,'#8d7bab','center');
+}
+function drawWin(){
+ x.fillStyle='rgba(10,6,20,.55)';x.fillRect(0,0,1160,640);
+ for(let i=0;i<70;i++){const px=(i*167)%1160,py=((i*89+Date.now()/9)%640);
+  circ(px,py,3,['#e8b45a','#c8553d','#7dd87d','#8ab8e8'][i%4])}
+ rr(330,190,500,250,20);x.fillStyle='rgba(36,26,56,.96)';x.fill();x.strokeStyle='#e8b45a';x.lineWidth=2;x.stroke();x.lineWidth=1;
+ txt('You are out. 🎷',580,262,40,'#ffd98a','center');
+ txt('The cat keeps the café. The last record',580,308,19,'#f3e6cf','center');
+ txt('plays you down the stairs to the night train.',580,336,19,'#f3e6cf','center');
+ txt('Time '+fmt(S.elapsed)+'   ·   Hints used '+S.hints,580,382,18,'#cbb894','center');
+ txt('Press R to play again',580,416,15,'#8d7bab','center');
+}
+const HOTS=[
+ {id:'cushion',x:82,y:376,w:132,h:64,label:'sofa cushion'},
+ {id:'cat',x:205,y:352,w:150,h:70,label:'sleeping cat'},
+ {id:'poster',x:426,y:56,w:158,h:203,label:'jazz poster'},
+ {id:'clock',x:598,y:58,w:94,h:94,label:'stopped clock'},
+ {id:'drawer',x:545,y:400,w:180,h:95,label:'drawer cabinet'},
+ {id:'vent',x:756,y:116,w:118,h:88,label:'wall vent'},
+ {id:'player',x:766,y:346,w:198,h:62,label:'record player'},
+ {id:'fusebox',x:900,y:296,w:54,h:44,label:'fuse box'},
+ {id:'keypad',x:952,y:210,w:46,h:68,label:'door keypad'},
+ {id:'door',x:1000,y:80,w:130,h:390,label:'the door'},
+ {id:'mug',x:432,y:398,w:56,h:38,label:'warm mug'},
+ {id:'records',x:430,y:210,w:300,h:180,label:'record shelves'},
+];
+function click(id){
+ if(S.won)return;
+ if(id==='cushion'){if(!S.cushion){S.cushion=true;give('brass key');setLocks(1);
+   say('Under the cushion: a brass key, still warm from the cat. Lock 1 of 4 — something small wants opening.')}
+  else say('Just cushion now. The cat pretends it never hid anything.')}
+ else if(id==='drawer'){
+  if(S.drawer)say('Inside: a note — “Vent screws. Fuse behind. Sorry! — M.”');
+  else if(S.sel==='brass key'){use('brass key');S.drawer=true;give('screwdriver');setLocks(2);
+   say('The brass key turns. Inside the drawer: a screwdriver and a note — “Vent screws. Fuse behind. Sorry! — M.” Lock 2 of 4.')}
+  else say('Locked. A small brass keyhole, polished by use.')}
+ else if(id==='vent'){
+  if(S.vent){if(!S.fuseIn&&!has('fuse')){give('fuse');say('Behind the vent cover: a spare fuse, exactly the café size.')}
+   else say('Empty vent, faint smell of rain and old paper.')}
+  else if(S.sel==='screwdriver'){S.vent=true;setLocks(3);
+   say('Four screws, one by one. The vent cover swings open — and there is a fuse inside. Click it to take it. Lock 3 of 4.')}
+  else say('A wall vent, screwed shut at four corners.')}
+ else if(id==='fusebox'||id==='player'){
+  if(S.fuseIn){if(!S.playing){S.playing=true;S.catMoved=true;music(true);
+     say('The record spins up — slow piano, brushed drums. The cat stretches, relocates to the warm rug… and leaves a door key where it was sleeping. Click the sofa.')}
+   else say('Side B. The cat is conducting with one ear.')}
+  else if(S.sel==='fuse'){use('fuse');S.fuseIn=true;say('Fuse clicked in. The record player hums, ready. Click it to play the last record.')}
+  else say('The record player is dead — its fuse box gapes empty. No music, no magic.')}
+ else if(id==='cat'){
+  if(S.catMoved&&!has('door key')){give('door key');say('The door key, warm and slightly furry. Now the keypad by the door — four digits, hidden in plain sight.')}
+  else say(S.catMoved?'The cat approves of your taste in music.':'Shh. The cat is asleep on something, the way cats always are. Music might move it.')}
+ else if(id==='poster')say('“JAZZ NIGHT, every Friday, doors 19:40.” Somebody underlined 19:40 twice.');
+ else if(id==='clock')say('The clock stopped at 19:40 — the exact minute the doors used to open. Coincidence is a kind of clue.');
+ else if(id==='mug')say('Still warm. Whoever locked up left in a hurry, mid-sip.');
+ else if(id==='records')say('Three hundred records, all jazz, all loved. One spine is blank — a reminder that the best clue is the one in plain sight.');
+ else if(id==='keypad'){if(!has('door key'))say('The keypad wants four digits, and the door wants its key first. One lock at a time.');
+  else{S.keypadOpen=true;S.code='';say('Four digits. The room has been telling you the time all along.')}}
+ else if(id==='door')say(has('door key')?'Key in hand. Now the keypad beside the door — four digits.':'Locked, kindly but firmly. Key first, then the keypad.');
+ draw();
+}
+function keypadClick(px,py){
+ if(px<430||px>730||py<120||py>540){S.keypadOpen=false;say('You step back from the keypad.');return}
+ const keys=['1','2','3','4','5','6','7','8','9','C','0','⏎'];
+ keys.forEach((k,i)=>{const kx=480+(i%3)*72,ky=285+Math.floor(i/3)*62;
+  if(px>=kx&&px<=kx+60&&py>=ky&&py<=ky+50){
+   if(k==='C')S.code='';
+   else if(k==='⏎'){if(S.code==='1940'){S.keypadOpen=false;S.won=true;setLocks(4);
+      S.elapsed=(Date.now()-S.t0)/1000;music(true);
+      say('19:40. The lock sighs open. Cool night air, wet pavement, a train sighing in the distance. You are out.');}
+     else{S.code='';say('A soft buzz. Not that time. Think about when the doors opened.');}}
+   else if(S.code.length<4)S.code+=k;}});
+}
+function pos(e){const r=cv.getBoundingClientRect();
+ return[(e.clientX-r.left)*1160/r.width,(e.clientY-r.top)*640/r.height]}
+cv.addEventListener('click',e=>{const[px,py]=pos(e);
+ if(S.keypadOpen){keypadClick(px,py);draw();return}
+ const h=HOTS.find(v=>px>=v.x&&px<=v.x+v.w&&py>=v.y&&py<=v.y+v.h);
+ if(h)click(h.id);});
+cv.addEventListener('mousemove',e=>{const[px,py]=pos(e);
+ const h=HOTS.find(v=>px>=v.x&&px<=v.x+v.w&&py>=v.y&&py<=v.y+v.h);
+ S.hover=h?h.id:null});
+function fmt(s){s=Math.floor(s);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+setInterval(()=>{if(!S.won)document.getElementById('timer').textContent=fmt((Date.now()-S.t0)/1000);draw()},50);
+function hint(){S.hints++;
+ say(!S.cushion?'Hint: cats hide things under cushions. Check the sofa.'
+  :!S.drawer?'Hint: select the brass key in your inventory, then click the drawer.'
+  :!S.vent?'Hint: select the screwdriver, then click the wall vent.'
+  :!S.fuseIn?'Hint: take the fuse from the vent, select it, click the fuse box by the record player.'
+  :!S.playing?'Hint: click the record player. Music moves cats.'
+  :!has('door key')?'Hint: the cat moved. Click the sofa where it slept.'
+  :'Hint: four digits — the poster and the clock agree: doors at 19:40.');}
+document.getElementById('hint').onclick=hint;
+document.getElementById('restart').onclick=reset;
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();
+ if(k==='h')hint();if(k==='r')reset();if(k==='m')music();
+ if(S.keypadOpen&&/^[0-9]$/.test(k)&&S.code.length<4)S.code+=k;
+ if(S.keypadOpen&&k==='enter')keypadClick(624,472);});
+/* generated lo-fi jazz, no audio files */
+let AC=null,mtimer=null;
+function music(force){if(mtimer&&!force){clearInterval(mtimer);mtimer=null;return}
+ if(mtimer)return;AC=AC||new(window.AudioContext||window.webkitAudioContext)();
+ const chords=[[220,261.6,329.6,392],[174.6,220,261.6,349.2],[196,246.9,293.7,392],[164.8,196,246.9,329.6]];let ci=0;
+ const play=()=>{const t=AC.currentTime;chords[ci++%4].forEach((f,i)=>{
+   const o=AC.createOscillator(),g=AC.createGain();o.type='triangle';o.frequency.value=f;
+   g.gain.setValueAtTime(0,t+i*.12);g.gain.linearRampToValueAtTime(.05,t+i*.12+.08);
+   g.gain.exponentialRampToValueAtTime(.0001,t+2.6);o.connect(g).connect(AC.destination);
+   o.start(t+i*.12);o.stop(t+2.7)});};
+ play();mtimer=setInterval(play,2800);}
+document.getElementById('music').onclick=()=>music();
+/* screenshot / demo states */
+const q=new URLSearchParams(location.search).get('state');
+reset();
+if(q==='mid'){S.cushion=true;S.drawer=true;S.vent=true;give('screwdriver');give('fuse');setLocks(3);
+ say('Drawer open, vent open, fuse in hand. The record player waits.');}
+if(q==='keypad'){S.cushion=S.drawer=S.vent=S.fuseIn=S.playing=S.catMoved=true;give('door key');setLocks(3);
+ S.keypadOpen=true;S.code='19';say('Four digits. The room has been telling you the time all along.');}
+if(q==='win'){S.cushion=S.drawer=S.vent=S.fuseIn=S.playing=S.catMoved=true;S.won=true;setLocks(4);S.elapsed=214;
+ say('19:40. The lock sighs open. You are out.');}
+draw();
+</script></body></html>
